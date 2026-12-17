@@ -1,0 +1,13 @@
+raw_code,iso3_code,country_name,target_table
+USA,USA,United States,table_usa
+US,USA,United States,table_usa
+IND,IND,India,table_india
+IN,IND,India,table_india
+AUS,AUS,Australia,table_australia
+AU,AUS,Australia,table_australia
+PHL,PHL,Philippines,table_philippines
+PHIL,PHL,Philippines,table_philippines
+CAN,CAN,Canada,table_canada
+CA,CAN,Canada,table_canada
+GBR,GBR,United Kingdom,table_uk
+UK,GBR,United Kingdom,table_uk
