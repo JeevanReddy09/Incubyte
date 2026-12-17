@@ -1,0 +1,24 @@
+Member name is the key column, case - same name?
+Schema mismatch - Sample file does not have Post Code column.
+
+Assuming we are allowed to change from the given staging table format, would split the ingestion into raw layer which preserves everything as it is, and nothing fails at ingestion and then enforce schemas on to the staging layer.
+To truly enforce "latest record wins," we must upsert into the new country table AND delete (or expire) from the previous country table.
+
+Architecture Ideas:
+ - Creating separate physical tables for all countries doesn't scale well at billions of rows/day 
+ - A single table with clustering/partitioning at the country level with separate country views. When people go from one country to another, we could avoid cross table deletes.
+ - What does latest record wins mean - sharpen with ingestion time.
+Creating mock data to cover the requirements and test edge cases.
+
+Asked an agent to catch other incosistencies:
+
+ - Date Format Inconsistencies & Stripped Leading Zeros:
+
+        In the flat file: Enrollment_Date and Last_Flight_Date are YYYYMMDD (20101012), while DOB is MMDDYYYY or DDMMYYYY (03051985). In the staging table example, DOB became 3051985 because storing it as an integer dropped the leading zero!
+        In AUS.xlsx: ISO dates (YYYY-MM-DD), a literal NULL for Date of Birth, and an impossible date 2021-13-13 (month 13) for Jonnathan's enrollment date.
+        In USA.xlsx and IND.xlsx: Date of Birth is missing, column names differ from AUS.xlsx, and dates are integer-stripped (6152022, 1052022 — 7 digits, which is ambiguous without knowing whether leading zero was dropped from 01/05/2022).
+        Plus, USA.xlsx and IND.xlsx contain identical rows (same IDs 1, 2, 3, same names Sam, John, Mike), which highlights cross-country duplicate / moved-member conflicts.
+
+ - Write a country code normalization.
+
+

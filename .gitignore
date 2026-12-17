@@ -1,0 +1,23 @@
+# Virtual environments
+myenv/
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local databases
+*.duckdb
+*.duckdb.wal
+
+# Assessment prompt & source Excel files (keep local, do not commit)
+docs/assessment/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
