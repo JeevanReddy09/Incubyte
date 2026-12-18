@@ -1,0 +1,12 @@
+[project]
+name = "incubyte"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=2.0.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
