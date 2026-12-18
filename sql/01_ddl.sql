@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Deliverable 1: DDL for Raw/Landing, Reference, Quarantine, Staging, & Target
--- Engine: Standard SQL (executed locally in DuckDB; portable to Snowflake)
+-- Engine: Standard SQL (executed locally in DuckDB; portable to Snowflake or other Cloud Warehouse)
 -- =============================================================================
 -- -----------------------------------------------------------------------------
 -- 1. REFERENCE LAYER
