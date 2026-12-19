@@ -21,4 +21,13 @@ Asked an agent to catch other incosistencies:
 
  - Write a country code normalization.
 
-
+Decisions & things caught while building Raw and Staging:
+ - Following the 10-column sample file layout over the 11-column spec table (still keeping post_code as nullable VARCHAR(10) instead of INT(5) so leading zeros or alphanumeric postcodes don't break if it shows up later).
+ - Raw tables use (feed_date, source_file, line_number) as PK so ingestion never needs to parse anything, reruns stay idempotent, and any bad row can be traced back to the exact line in the file.
+ - Keeping |H| header rows in raw instead of dropping them, and quarantining any unknown record type (not |H| or |D|) so broken lines don't silently disappear.
+ - Date contract & DOB ambiguity: spec defines the file timestamp format (YYYYMMDD), not one format for every column inside. Enforcing per-column formats strictly (enrollment/flight = YYYYMMDD, DOB = MMDDYYYY) instead of guessing ambiguous dates — if source flips DDMMYYYY, warning rates will spike and catch it.
+ - Quarantine vs warnings split: blocking issues (wrong column count, missing mandatory fields, bad/future enrollment date, field lengths exceeding Snowflake VARCHAR limits, unknown country, conflicting duplicate member_id in the same file) go to quarantine_members. Bad optional fields (DOB, last flight date, tier, active flag) shouldn't drop the whole member — null just that field, load the member, and record the code in stg_members.warnings (with line_number to trace back to raw).
+ - Intra-batch duplicates: exact identical duplicate lines get deduplicated; conflicting rows for the same member_id both go to quarantine so we don't guess which one is right.
+ - Derived fields: Age subtracts 1 when the birthday hasn't passed yet in feed_date's year (avoids DATEDIFF year-boundary bug). If last_flight_date is NULL, stale_member stays NULL as an explicit assumption rather than guessing stale vs active.
+ - Local vs cloud parity: DuckDB ignores VARCHAR(n) lengths while Snowflake enforces them, so added explicit length checks in staging. Also swapped deprecated DuckDB lambda syntax for concat_ws and kept quarantined_at in UTC to match ingested_at.
+ - Note for Gold (country split): if a member had a valid optional field on an earlier day and today's record has a warned/nulled value, keep the previous valid value instead of overwriting it with NULL.
