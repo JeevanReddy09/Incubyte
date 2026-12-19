@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS raw_redemption_payloads (
 -- 3. QUARANTINE LAYER
 -- -----------------------------------------------------------------------------
 
--- VALID ROWS GO INTO STG AND INVALID ROWS GO INTO QUARITINE WITHOUT FAILING THE RUN
+-- VALID ROWS GO INTO STG AND INVALID ROWS GO INTO QUARANTINE WITHOUT FAILING THE RUN
 -- WHEN THERE ARE BILLIONS OF ROWS IN PRODUCTION
 CREATE TABLE IF NOT EXISTS quarantine_members (
     feed_date       DATE         NOT NULL,
@@ -90,8 +90,10 @@ CREATE TABLE IF NOT EXISTS stg_members (
     is_active         CHAR(1),
     age               INTEGER,
     stale_member      BOOLEAN,
+    warnings          VARCHAR,
     feed_date         DATE         NOT NULL,
     source_file       VARCHAR(255) NOT NULL,
+    line_number       INTEGER      NOT NULL,
     ingested_at       TIMESTAMP    NOT NULL,
     PRIMARY KEY (member_id, feed_date)
 );
