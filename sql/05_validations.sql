@@ -3,9 +3,10 @@
 -- Engine: DuckDB SQL
 --   Snowflake portability: starts_with() -> STARTSWITH(), date_diff() -> DATEDIFF()
 --   Production scaling: scope batch checks (1, 2, 3, 4, 12, 13) to the current
---   feed_date / batch_id partition, and generate the per-country UNION ALL in
---   checks 6 & 7 dynamically from ref_country_codes / information_schema
---   (mirroring country_split.py).
+--   feed_date / batch_id partition.
+--   Per-country reconciliation (cross-country duplicates and row-count match
+--   against members_current) runs in pipeline.run_validations(), which builds
+--   the UNION ALL from ref_country_codes so a new country needs no SQL edit.
 --
 -- Returns one uniform scorecard table:
 --   check_name   : identifier for the assertion
@@ -111,50 +112,7 @@ checks AS (
 
     UNION ALL
 
-    -- 6. No member exists in more than one physical country table (proves country moves delete stale rows)
-    --    Note: static list mirrors active countries in ref_country_codes; generate dynamically from metadata in prod.
-    SELECT
-        'country_tables_no_cross_country_duplicates',
-        'ERROR',
-        COUNT(*),
-        'A member_id must exist in at most one per-country target table'
-    FROM (
-        SELECT member_id
-        FROM (
-            SELECT member_id FROM table_usa
-            UNION ALL SELECT member_id FROM table_india
-            UNION ALL SELECT member_id FROM table_australia
-            UNION ALL SELECT member_id FROM table_philippines
-            UNION ALL SELECT member_id FROM table_canada
-            UNION ALL SELECT member_id FROM table_uk
-        )
-        GROUP BY member_id
-        HAVING COUNT(*) > 1
-    )
-
-    UNION ALL
-
-    -- 7. Row count reconciliation: sum of per-country tables == members_current
-    --    Note: static list mirrors active countries in ref_country_codes; generate dynamically from metadata in prod.
-    SELECT
-        'country_tables_match_members_current_count',
-        'ERROR',
-        ABS(
-            (SELECT COUNT(*) FROM members_current)
-            - (
-                (SELECT COUNT(*) FROM table_usa)
-                + (SELECT COUNT(*) FROM table_india)
-                + (SELECT COUNT(*) FROM table_australia)
-                + (SELECT COUNT(*) FROM table_philippines)
-                + (SELECT COUNT(*) FROM table_canada)
-                + (SELECT COUNT(*) FROM table_uk)
-            )
-        ),
-        'Total rows across all per-country target tables must equal members_current'
-
-    UNION ALL
-
-    -- 8. Country code normalization check (no unnormalized codes like AU or PHIL in Gold)
+    -- 6. Country code normalization check (no unnormalized codes like AU or PHIL in Gold)
     SELECT
         'members_current_valid_country_codes',
         'ERROR',
@@ -169,7 +127,7 @@ checks AS (
 
     UNION ALL
 
-    -- 9. Date integrity & derived column consistency in members_current
+    -- 7. Date integrity & derived column consistency in members_current
     SELECT
         'members_current_valid_dates_and_derived',
         'ERROR',
@@ -185,7 +143,7 @@ checks AS (
 
     UNION ALL
 
-    -- 10. Domain enum checks in members_current
+    -- 8. Domain enum checks in members_current
     SELECT
         'members_current_valid_enums',
         'ERROR',
@@ -197,7 +155,7 @@ checks AS (
 
     UNION ALL
 
-    -- 11. Primary key uniqueness in redemptions_current (no double-counted txns across status updates)
+    -- 9. Primary key uniqueness in redemptions_current (no double-counted txns across status updates)
     SELECT
         'redemptions_current_pk_uniqueness',
         'ERROR',
@@ -212,7 +170,7 @@ checks AS (
 
     UNION ALL
 
-    -- 12. Redemption field validity in redemptions_current
+    -- 10. Redemption field validity in redemptions_current
     SELECT
         'redemptions_current_valid_values',
         'ERROR',
@@ -228,7 +186,7 @@ checks AS (
 
     UNION ALL
 
-    -- 13. Zero silent drops: every non-header raw member line is staged, quarantined, or an exact same-day duplicate
+    -- 11. Zero silent drops: every non-header raw member line is staged, quarantined, or an exact same-day duplicate
     SELECT
         'raw_member_row_accounting',
         'ERROR',
@@ -257,7 +215,7 @@ checks AS (
     -- B. OPERATIONAL ALERTS (severity = 'WARN' -> monitored, non-blocking)
     -- -------------------------------------------------------------------------
 
-    -- 14. Orphan redemptions (valid txns with no matching member in members_current)
+    -- 12. Orphan redemptions (valid txns with no matching member in members_current)
     SELECT
         'orphan_redemptions_detected',
         'WARN',
@@ -268,7 +226,7 @@ checks AS (
 
     UNION ALL
 
-    -- 15. Quarantined member rows count (in prod, promote to ERROR above an SLA threshold e.g. >2% of batch)
+    -- 13. Quarantined member rows count (in prod, promote to ERROR above an SLA threshold e.g. >2% of batch)
     SELECT
         'quarantined_member_rows',
         'WARN',
@@ -278,7 +236,7 @@ checks AS (
 
     UNION ALL
 
-    -- 16. Optional-field warnings count (spikes catch silent format flips such as DOB DDMMYYYY vs MMDDYYYY)
+    -- 14. Optional-field warnings count (spikes catch silent format flips such as DOB DDMMYYYY vs MMDDYYYY)
     SELECT
         'warned_member_rows',
         'WARN',
@@ -289,7 +247,7 @@ checks AS (
 
     UNION ALL
 
-    -- 17. Quarantined redemption rows count
+    -- 15. Quarantined redemption rows count
     SELECT
         'quarantined_redemption_rows',
         'WARN',
