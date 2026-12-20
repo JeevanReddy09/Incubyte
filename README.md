@@ -24,20 +24,58 @@ uv run python -m src.skypoints.duckdb_ui
 
 ## How the Pipeline Works
 
-Each daily batch runs inside explicit transactions across four stages:
+```text
+Daily Feeds (members_YYYYMMDD.txt, redemptions_YYYYMMDD.json)
+   │
+   ▼
+1. Raw / Landing        ──► raw_member_lines, raw_redemption_payloads (verbatim, append-only)
+   │
+   ├──► Quarantine      ──► quarantine_members, quarantine_redemptions (blocking errors)
+   ▼
+2. Member Staging       ──► stg_members (+ age, stale_member, optional-field warnings)
+   │
+   ▼
+3. Country Split        ──► members_current + table_usa, table_india, ... (latest record wins)
+   │
+   ▼
+4. Redemptions & Views  ──► stg_redemptions ──► redemptions_current ──► Gold join views
+   │
+   ▼
+5. Post-Load Audit      ──► 17 scorecard checks (13 ERROR gates + 4 WARN alerts)
+```
 
-1. **Raw / Landing (`src/skypoints/ingest.py`, `sql/01_ddl.sql`)**
-   Stores every flat-file line and NDJSON payload verbatim with `(feed_date, source_file, line_number)` and `ingested_at`. Nothing is parsed at landing, so bad records never break ingestion, and re-running a day replaces only that file's slice.
-2. **Member Staging & Quarantine (`sql/02_stg_members.sql`)**
-   Parses `|D|` detail rows (keeping `|H|` headers in raw for contract checks), normalizes country codes (`AU -> AUS`, `PHIL -> PHL`), enforces mandatory fields and `VARCHAR` lengths, and derives `age` and `stale_member` (`> 90` days since `last_flight_date`).
-   - Blocking issues (missing mandatory fields, bad/future enrollment date, unknown country, conflicting duplicate `member_id`) go to `quarantine_members`.
-   - Bad optional fields (`dob`, `last_flight_date`, `tier_code`, `is_active`) null only that field, load the member, and log the code in `stg_members.warnings`.
-3. **Country Split & Latest Record Wins (`sql/03_country_split.sql`, `src/skypoints/country_split.py`)**
-   Upserts `members_current` ordered by `(feed_date DESC, ingested_at DESC)` while preserving the last valid optional field if a later feed has a warning. Syncs affected per-country target tables (`table_usa`, `table_india`, etc.) dynamically from `ref_country_codes` in the same transaction, so moving countries deletes the member from the old table and inserts into the new one atomically.
-4. **JSON Redemptions & Gold Views (`sql/04_redemptions.sql`)**
-   Flattens the daily NDJSON `redemptions` array into `stg_redemptions`, quarantines malformed payloads/transactions, upserts `redemptions_current` (handling `PENDING -> COMPLETED` updates without double-counting miles), and exposes `vw_member_redemptions` and `vw_member_redemption_summary` via a `LEFT JOIN` to `members_current` (keeping orphan redemptions visible with `is_orphan_member`).
-5. **Post-Load Validations (`sql/05_validations.sql`, `src/skypoints/pipeline.py`)**
-   Runs 17 scorecard checks (13 hard `ERROR` gates + 4 `WARN` operational alerts), including key uniqueness, header contract, `Agent_Name` preservation, zero-silent-drop row accounting, and cross-country reconciliation.
+Each daily batch runs inside explicit transactions:
+
+### 1. Raw / Landing
+
+- **Files:** `src/skypoints/ingest.py`, `sql/01_ddl.sql`
+- Stores every flat-file line and NDJSON payload verbatim with `(feed_date, source_file, line_number)` and `ingested_at`.
+- Zero parsing at landing, so malformed lines never break ingestion. Re-running a day replaces only that file's slice.
+
+### 2. Member Staging & Quarantine
+
+- **File:** `sql/02_stg_members.sql`
+- Parses `|D|` detail rows (keeps `|H|` headers in raw for contract checks), normalizes country codes (`AU -> AUS`, `PHIL -> PHL`), and derives `age` and `stale_member` (`> 90` days since `last_flight_date`).
+- **Blocking errors** (missing mandatory fields, bad/future enrollment date, unknown country, conflicting duplicate `member_id`) go to `quarantine_members`.
+- **Bad optional fields** (`dob`, `last_flight_date`, `tier_code`, `is_active`) null only that field, keep the member, and record the code in `stg_members.warnings`.
+
+### 3. Country Split & Latest Record Wins
+
+- **Files:** `sql/03_country_split.sql`, `src/skypoints/country_split.py`
+- Upserts `members_current` ordered by `(feed_date DESC, ingested_at DESC)` and keeps the last valid optional field if a later feed has a warning.
+- Dynamically syncs affected per-country tables (`table_usa`, `table_india`, etc.) from `ref_country_codes` in the same transaction, so country moves delete from the old table and insert into the new one atomically.
+
+### 4. JSON Redemptions & Gold Views
+
+- **File:** `sql/04_redemptions.sql`
+- Flattens the daily NDJSON `redemptions` array into `stg_redemptions` and routes malformed payloads/transactions to `quarantine_redemptions`.
+- Upserts `redemptions_current` so status updates (`PENDING -> COMPLETED`) don't double-count miles.
+- Exposes `vw_member_redemptions` and `vw_member_redemption_summary` via a `LEFT JOIN` to `members_current` (flagging unmatched rows with `is_orphan_member`).
+
+### 5. Post-Load Validations
+
+- **Files:** `sql/05_validations.sql`, `src/skypoints/pipeline.py`
+- Runs 17 scorecard checks (13 `ERROR` hard gates + 4 `WARN` alerts) covering PK uniqueness, header contract, `Agent_Name` preservation, zero-silent-drop row accounting, and cross-country table reconciliation.
 
 ## Deliverable Mapping
 
