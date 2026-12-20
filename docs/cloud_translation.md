@@ -10,7 +10,7 @@ The pipeline runs locally on DuckDB with SQL kept as close to standard ANSI SQL 
 | Raw member load | Each line stored as one string column | `COPY INTO` with `FIELD_DELIMITER = NONE`, or Snowpipe | BigQuery load job, Spark `read.text` |
 | Raw JSON load | One JSON object per row (NDJSON) | `COPY INTO` a `VARIANT` column | BigQuery `JSON` column, Spark `read.json` |
 | Load metadata | File name and load time added in `ingest.py` | `METADATA$FILENAME`, `METADATA$FILE_ROW_NUMBER` | `_FILE_NAME` (BigQuery), `input_file_name()` (Spark) |
-| Orchestration | `python -m skypoints run --feed-date ...` | Snowflake Tasks, or Airflow / dbt calling the same SQL | Airflow, Dataform, Databricks Workflows |
+| Orchestration | `uv run python -m src.skypoints.pipeline` | Snowflake Tasks, or Airflow / dbt calling the same SQL | Airflow, Dataform, Databricks Workflows |
 | Incremental processing | Filter on `feed_date` | Same filter, or Streams on raw tables | Partition filters |
 | Tests | `pytest` against in-memory DuckDB | Same checks as dbt tests against a dev schema | Same |
 
